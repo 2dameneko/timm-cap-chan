@@ -172,6 +172,11 @@ def main():
         default="",
         help='Comma-separated tags to prepend to every output, e.g. "1girl, solo"',
     )
+    parser.add_argument(
+        "--skip_existing",
+        action="store_true",
+        help="Skip images whose .txt files already exist (ignore them entirely)",
+    )
     args = parser.parse_args()
 
     output_dir = Path(args.output_dir or args.input_dir)
@@ -190,15 +195,32 @@ def main():
     for ext in supported_exts:
         image_paths.extend(Path(args.input_dir).glob(ext))
 
+    # Build the work list ------------------------------------------------
     to_process = [
         (img, output_dir / f"{img.stem}.txt")
         for img in sorted(image_paths)
-        if not (output_dir / f"{img.stem}.txt").exists()
     ]
+
+    if args.skip_existing:
+        to_process = [
+            (img, out) for img, out in to_process if not out.exists()
+        ]
+
     total = len(to_process)
+
+    # Read existing .txt content BEFORE we overwrite anything ------------
+    existing_captions: dict[Path, str] = {}
+    has_existing = 0
+    for img_path, out_path in to_process:
+        if out_path.exists():
+            content = out_path.read_text(encoding="utf-8").strip()
+            if content:
+                existing_captions[img_path] = content
+                has_existing += 1
 
     print("=" * 80)
     print(f"Images to process : {total}")
+    print(f"  with existing .txt : {has_existing}")
     print(f"Input directory   : {args.input_dir}")
     print(f"Output directory  : {output_dir}")
     print(f"Models directory  : {models_dir}")
@@ -209,7 +231,7 @@ def main():
     print("=" * 80)
 
     if total == 0:
-        print("Nothing to do - all images already have tag files.")
+        print("Nothing to do.")
         return
 
     device = get_device()
@@ -219,17 +241,32 @@ def main():
     # Run each model sequentially over all images
     all_tags = run_all_models(to_process, args.models, models_dir, device)
 
-    # Write outputs
+    # Write outputs ------------------------------------------------------
+    #   Format:  <prepend_tags>, <existing caption/text>, <model tags>
+    # -------------------------------------------------------------------- 
     print(f"\nWriting tag files…")
     successful = 0
     for img_path, out_path in to_process:
         tags = sorted(all_tags.get(img_path, set()))
-        if not tags and not prepend:
-            continue
         model_tags = [t.replace("_", " ") for t in tags if t not in prepend_set]
-        final_tags = prepend + model_tags
+        existing   = existing_captions.get(img_path, "")
+
+        # Assemble the three sections, skipping empty ones
+        parts: list[str] = []
+        if prepend:
+            parts.append(", ".join(prepend))
+        if existing:
+            parts.append(existing)
+        if model_tags:
+            parts.append(", ".join(model_tags))
+
+        if not parts:
+            continue
+
+        final_text = ", ".join(parts)
+
         try:
-            out_path.write_text(", ".join(final_tags), encoding="utf-8")
+            out_path.write_text(final_text, encoding="utf-8")
             successful += 1
         except OSError as e:
             print(f"Failed to write {out_path}: {e}")
@@ -237,12 +274,12 @@ def main():
     total_time = time.time() - start_time
     print(f"\n{'=' * 36} SUMMARY {'=' * 35}")
     print(f"Total processed    : {total}")
+    print(f"  had existing .txt: {has_existing}")
     print(f"Successful         : {successful}")
     print(f"Total time         : {int(total_time//60)}m{int(total_time%60):02d}s")
     if to_process:
         print(f"Average time/image : {total_time / total:.1f}s")
     print("=" * 80)
-
 
 if __name__ == "__main__":
     main()
