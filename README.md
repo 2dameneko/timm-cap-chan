@@ -1,8 +1,4 @@
-# timm-cap-chan 🏷️
-
-<div align="center">
-    <img src="https://count.getloli.com/get/@timm-cap-chan?theme=asoul&padding=4" alt="Visitor count"><br>
-</div>
+# timm-cap-chan 
 
 Batch image tagger for anime/illustration datasets using local [animetimm](https://huggingface.co/animetimm) models.
 Runs multiple taggers sequentially to save VRAM, merges and deduplicates their outputs, then writes a `.txt` sidecar file per image — ready for use in training pipelines like [kohya-ss](https://github.com/kohya-ss/sd-scripts).
